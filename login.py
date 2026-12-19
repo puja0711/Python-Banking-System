@@ -815,7 +815,7 @@ class LoginWindow:
             )
             return
 
-        # --------------------------------------------------
+            # --------------------------------------------------
         # VALIDATION 2: CHECK CUSTOMER DETAILS
         # --------------------------------------------------
 
@@ -825,11 +825,8 @@ class LoginWindow:
         # Compare the entered password with the stored password.
         if user and user["password"] == password:
 
-            # Display a welcome message after successful login.
-            self.login_message.config(
-                text=f"Welcome, {user['first_name']}! Login successful.",
-                fg="#4ADE80"
-            )
+            # Open the customer dashboard after successful login.
+            self.show_dashboard(user)
 
         else:
 
@@ -840,9 +837,229 @@ class LoginWindow:
             )
 
 
-# ==================================================
-# START NOVA BANK APPLICATION
-# ==================================================
+
+    # ==================================================
+    # CUSTOMER DASHBOARD
+    # ==================================================
+
+    def show_dashboard(self, user):
+        """Display the customer dashboard after successful login."""
+
+        # Set the dashboard window dimensions.
+        self.create_window(1000, 750)
+
+        # Remove all widgets from the previous screen.
+        for widget in self.root.winfo_children():
+            widget.destroy()
+
+        # --------------------------------------------------
+        # TOP NAVIGATION BAR
+        # --------------------------------------------------
+
+        # Create the top navigation bar.
+        header = tk.Frame(
+            self.root,
+            bg=self.card_color,
+            height=85
+        )
+
+        header.pack(fill="x")
+        header.pack_propagate(False)
+
+        # Display the bank name.
+        tk.Label(
+            header,
+            text="✦ NOVA BANK",
+            font=("Arial", 23, "bold"),
+            fg=self.cyan_color,
+            bg=self.card_color
+        ).pack(
+            side="left",
+            padx=35,
+            pady=20
+        )
+
+        # Create the Sign Out button.
+        tk.Button(
+            header,
+            text="SIGN OUT",
+            font=("Arial", 10, "bold"),
+            bg=self.blue_color,
+            fg="white",
+            activebackground="#0369A1",
+            activeforeground="white",
+            relief="flat",
+            cursor="hand2",
+            command=self.show_login,
+            padx=20,
+            pady=10
+        ).pack(
+            side="right",
+            padx=35
+        )
+
+        # --------------------------------------------------
+        # WELCOME SECTION
+        # --------------------------------------------------
+
+        # Create the main dashboard content area.
+        content = tk.Frame(
+            self.root,
+            bg=self.bg_color
+        )
+
+        content.pack(
+            fill="both",
+            expand=True,
+            padx=45,
+            pady=35
+        )
+
+        # Display a welcome message with the customer's name.
+        full_name = f"{user['first_name']} {user['last_name']}"
+
+        tk.Label(
+            content,
+            text=f"Welcome, {full_name}!",
+            font=("Arial", 25, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(
+            anchor="w",
+            pady=(10, 5)
+        )
+
+        # Display a short dashboard description.
+        tk.Label(
+            content,
+            text="Welcome to your NOVA BANK customer dashboard.",
+            font=("Arial", 11),
+            fg=self.muted_color,
+            bg=self.bg_color
+        ).pack(
+            anchor="w",
+            pady=(0, 30)
+        )
+
+        # --------------------------------------------------
+        # ACCOUNT OVERVIEW CARD
+        # --------------------------------------------------
+
+        # Create a card for the customer's account overview.
+        account_card = tk.Frame(
+            content,
+            bg=self.card_color,
+            highlightbackground="#1769AA",
+            highlightthickness=1
+        )
+
+        account_card.pack(
+            fill="x",
+            pady=10
+        )
+
+        # Display the account overview heading.
+        tk.Label(
+            account_card,
+            text="ACCOUNT OVERVIEW",
+            font=("Arial", 13, "bold"),
+            fg=self.cyan_color,
+            bg=self.card_color
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=(25, 15)
+        )
+
+        # Explain that the customer has not created a bank account yet.
+        tk.Label(
+            account_card,
+            text="No bank account has been created yet.",
+            font=("Arial", 15, "bold"),
+            fg="white",
+            bg=self.card_color
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=5
+        )
+
+        # Display information about the next development step.
+        tk.Label(
+            account_card,
+            text="Your account details and balance will appear here "
+                 "after you create a bank account.",
+            font=("Arial", 10),
+            fg=self.muted_color,
+            bg=self.card_color,
+            wraplength=650,
+            justify="left"
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=(5, 25)
+        )
+
+        # --------------------------------------------------
+        # BANKING SERVICES INFORMATION
+        # --------------------------------------------------
+
+        # Create a section for future banking services.
+        services_card = tk.Frame(
+            content,
+            bg=self.card_color
+        )
+
+        services_card.pack(
+            fill="x",
+            pady=20
+        )
+
+        # Display the services heading.
+        tk.Label(
+            services_card,
+            text="YOUR BANKING SERVICES",
+            font=("Arial", 13, "bold"),
+            fg=self.cyan_color,
+            bg=self.card_color
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=(20, 10)
+        )
+
+        # Explain which services will be added next.
+        tk.Label(
+            services_card,
+            text="Account creation, deposits, withdrawals and "
+                 "transaction history will be available here.",
+            font=("Arial", 10),
+            fg=self.muted_color,
+            bg=self.card_color,
+            wraplength=750,
+            justify="left"
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=(0, 20)
+        )
+
+        # --------------------------------------------------
+        # DASHBOARD FOOTER
+        # --------------------------------------------------
+
+        # Display the dashboard footer.
+        tk.Label(
+            content,
+            text="NOVA BANK  |  Secure Banking Experience",
+            font=("Arial", 9),
+            fg="#64748B",
+            bg=self.bg_color
+        ).pack(
+            side="bottom",
+            pady=15
+        )
+
 
 if __name__ == "__main__":
 
