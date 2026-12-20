@@ -11,10 +11,13 @@
 import tkinter as tk
 
 # Import ttk to create modern-looking input fields.
-from tkinter import ttk
+from tkinter import ttk, messagebox, simpledialog
 
 # Import regular expressions for email validation.
 import re
+
+# Import the Bank class to manage customer accounts.
+from bank import Bank
 
 
 # ==================================================
@@ -35,6 +38,10 @@ class LoginWindow:
         # Store registered customers temporarily.
         # We will connect this to an SQLite database later.
         self.users = {}
+        self.bank = Bank()
+
+        # Store the currently signed-in customer.
+        self.current_user = None
 
         # Define the application colour scheme.
         self.bg_color = "#081426"
@@ -772,13 +779,16 @@ class LoginWindow:
         # SAVE CUSTOMER DETAILS
         # --------------------------------------------------
 
-        # Store customer information temporarily.
-        # SQLite database storage will be added later.
+        # Store the new customer's details in the users dictionary.
         self.users[username] = {
             "first_name": first_name,
             "last_name": last_name,
             "email": email,
-            "password": password
+            "password": password,
+             
+        # Store this customer's bank accounts.
+            "accounts": []
+            
         }
 
         # Return to the login screen after registration.
@@ -815,7 +825,7 @@ class LoginWindow:
             )
             return
 
-            # --------------------------------------------------
+        # --------------------------------------------------
         # VALIDATION 2: CHECK CUSTOMER DETAILS
         # --------------------------------------------------
 
@@ -824,6 +834,9 @@ class LoginWindow:
 
         # Compare the entered password with the stored password.
         if user and user["password"] == password:
+
+            # Store the signed-in customer.
+            self.current_user = user
 
             # Open the customer dashboard after successful login.
             self.show_dashboard(user)
@@ -837,47 +850,233 @@ class LoginWindow:
             )
 
 
-
     # ==================================================
     # CUSTOMER DASHBOARD
     # ==================================================
 
     def show_dashboard(self, user):
-        """Display the customer dashboard after successful login."""
+        """Display the NOVA BANK customer dashboard."""
 
         # Set the dashboard window dimensions.
-        self.create_window(1000, 750)
+        self.create_window(1200, 800)
 
         # Remove all widgets from the previous screen.
         for widget in self.root.winfo_children():
             widget.destroy()
 
         # --------------------------------------------------
-        # TOP NAVIGATION BAR
+        # MAIN DASHBOARD LAYOUT
         # --------------------------------------------------
 
-        # Create the top navigation bar.
-        header = tk.Frame(
+        # Create the left navigation sidebar.
+        sidebar = tk.Frame(
             self.root,
-            bg=self.card_color,
-            height=85
+            bg="#101D35",
+            width=250
         )
 
-        header.pack(fill="x")
-        header.pack_propagate(False)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
 
-        # Display the bank name.
+        
+        # Create a container for the main dashboard content.
+        main_container = tk.Frame(
+            self.root,
+            bg=self.bg_color
+        )
+
+        main_container.pack(
+            side="right",
+            fill="both",
+            expand=True
+        )
+
+        # Create a canvas to make the dashboard scrollable.
+        dashboard_canvas = tk.Canvas(
+            main_container,
+            bg=self.bg_color,
+            highlightthickness=0
+        )
+
+        dashboard_canvas.pack(
+            side="left",
+            fill="both",
+            expand=True
+        )
+
+        # Add a vertical scrollbar.
+        scrollbar = ttk.Scrollbar(
+            main_container,
+            orient="vertical",
+            command=dashboard_canvas.yview
+        )
+
+        scrollbar.pack(
+            side="right",
+            fill="y"
+        )
+
+        # Connect the scrollbar to the dashboard canvas.
+        dashboard_canvas.configure(
+            yscrollcommand=scrollbar.set
+        )
+
+        # Create the frame that holds all dashboard sections.
+        main_area = tk.Frame(
+            dashboard_canvas,
+            bg=self.bg_color
+        )
+
+        # Place the dashboard frame inside the canvas.
+        canvas_window = dashboard_canvas.create_window(
+            (0, 0),
+            window=main_area,
+            anchor="nw"
+        )
+
+        # Update the scrolling area when content changes.
+        main_area.bind(
+            "<Configure>",
+            lambda event: dashboard_canvas.configure(
+                scrollregion=dashboard_canvas.bbox("all")
+            )
+        )
+
+        # Keep the dashboard content as wide as the canvas.
+        dashboard_canvas.bind(
+            "<Configure>",
+            lambda event: dashboard_canvas.itemconfigure(
+                canvas_window,
+                width=event.width
+            )
+        )
+
+
+        # --------------------------------------------------
+        # SIDEBAR BRANDING
+        # --------------------------------------------------
+
+        # Display the NOVA BANK name.
+        tk.Label(
+            sidebar,
+            text="✦ NOVA BANK",
+            font=("Arial", 22, "bold"),
+            fg=self.cyan_color,
+            bg="#101D35"
+        ).pack(
+            anchor="w",
+            padx=22,
+            pady=(35, 5)
+        )
+
+        # Display the banking section name.
+        tk.Label(
+            sidebar,
+            text="PERSONAL BANKING",
+            font=("Arial", 9, "bold"),
+            fg=self.muted_color,
+            bg="#101D35"
+        ).pack(
+            anchor="w",
+            padx=25,
+            pady=(0, 35)
+        )
+
+        # --------------------------------------------------
+        # SIDEBAR NAVIGATION
+        # --------------------------------------------------
+
+        # Create a reusable function for sidebar links.
+        def create_sidebar_link(text, command):
+
+            button = tk.Button(
+                sidebar,
+                text=text,
+                font=("Arial", 11, "bold"),
+                fg="#CBD5E1",
+                bg="#101D35",
+                activebackground="#1E3A5F",
+                activeforeground="white",
+                relief="flat",
+                anchor="w",
+                cursor="hand2",
+                command=command,
+                padx=25,
+                pady=15
+            )
+
+            button.pack(fill="x", padx=10, pady=3)
+
+            return button
+
+        # Add the dashboard navigation link.
+        create_sidebar_link(
+            "▣  Dashboard",
+            lambda: self.show_dashboard(user)
+        )
+
+        # Add the My Accounts navigation link.
+        create_sidebar_link(
+            "▤  My Accounts",
+            lambda: self.show_accounts(user)
+        )
+
+        # Add the Transactions navigation link.
+        create_sidebar_link(
+            "↔  Transactions",
+            lambda: self.show_transactions(user)
+        )
+
+        # Add the My Profile navigation link.
+        create_sidebar_link(
+            "♙  My Profile",
+            lambda: self.show_profile(user)
+        )
+
+        # --------------------------------------------------
+        # SIDEBAR FOOTER
+        # --------------------------------------------------
+
+        # Display the system status at the bottom.
+        tk.Label(
+            sidebar,
+            text="● SYSTEM ONLINE",
+            font=("Arial", 9, "bold"),
+            fg="#4ADE80",
+            bg="#101D35"
+        ).pack(
+            side="bottom",
+            anchor="w",
+            padx=25,
+            pady=30
+        )
+
+        # --------------------------------------------------
+        # MAIN CONTENT HEADER
+        # --------------------------------------------------
+
+        # Create the top header area.
+        header = tk.Frame(
+            main_area,
+            bg=self.bg_color
+        )
+
+        header.pack(
+            fill="x",
+            padx=40,
+            pady=(30, 10)
+        )
+
+        # Display the customer's welcome message.
+        full_name = f"{user['first_name']} {user['last_name']}"
+
         tk.Label(
             header,
-            text="✦ NOVA BANK",
+            text=f"Welcome back, {full_name}!",
             font=("Arial", 23, "bold"),
-            fg=self.cyan_color,
-            bg=self.card_color
-        ).pack(
-            side="left",
-            padx=35,
-            pady=20
-        )
+            fg="white",
+            bg=self.bg_color
+        ).pack(side="left")
 
         # Create the Sign Out button.
         tk.Button(
@@ -890,175 +1089,711 @@ class LoginWindow:
             activeforeground="white",
             relief="flat",
             cursor="hand2",
-            command=self.show_login,
+            command=self.sign_out,
             padx=20,
             pady=10
-        ).pack(
-            side="right",
-            padx=35
-        )
-
-        # --------------------------------------------------
-        # WELCOME SECTION
-        # --------------------------------------------------
-
-        # Create the main dashboard content area.
-        content = tk.Frame(
-            self.root,
-            bg=self.bg_color
-        )
-
-        content.pack(
-            fill="both",
-            expand=True,
-            padx=45,
-            pady=35
-        )
-
-        # Display a welcome message with the customer's name.
-        full_name = f"{user['first_name']} {user['last_name']}"
-
-        tk.Label(
-            content,
-            text=f"Welcome, {full_name}!",
-            font=("Arial", 25, "bold"),
-            fg="white",
-            bg=self.bg_color
-        ).pack(
-            anchor="w",
-            pady=(10, 5)
-        )
+        ).pack(side="right")
 
         # Display a short dashboard description.
         tk.Label(
-            content,
-            text="Welcome to your NOVA BANK customer dashboard.",
+            main_area,
+            text="Here is your personal banking overview.",
             font=("Arial", 11),
             fg=self.muted_color,
             bg=self.bg_color
         ).pack(
             anchor="w",
-            pady=(0, 30)
+            padx=40,
+            pady=(0, 25)
         )
 
         # --------------------------------------------------
-        # ACCOUNT OVERVIEW CARD
+        # TOTAL ACCOUNT BALANCE
         # --------------------------------------------------
 
-        # Create a card for the customer's account overview.
-        account_card = tk.Frame(
-            content,
-            bg=self.card_color,
-            highlightbackground="#1769AA",
-            highlightthickness=1
+        # Calculate the total balance across all customer accounts.
+        total_balance = sum(
+            account.balance for account in user["accounts"]
         )
 
-        account_card.pack(
+        # Create the total balance card.
+        balance_card = tk.Frame(
+            main_area,
+            bg="#173C70",
+            padx=25,
+            pady=22
+        )
+
+        balance_card.pack(
             fill="x",
-            pady=10
-        )
-
-        # Display the account overview heading.
-        tk.Label(
-            account_card,
-            text="ACCOUNT OVERVIEW",
-            font=("Arial", 13, "bold"),
-            fg=self.cyan_color,
-            bg=self.card_color
-        ).pack(
-            anchor="w",
-            padx=25,
-            pady=(25, 15)
-        )
-
-        # Explain that the customer has not created a bank account yet.
-        tk.Label(
-            account_card,
-            text="No bank account has been created yet.",
-            font=("Arial", 15, "bold"),
-            fg="white",
-            bg=self.card_color
-        ).pack(
-            anchor="w",
-            padx=25,
+            padx=40,
             pady=5
         )
 
-        # Display information about the next development step.
+        # Display the balance card heading.
         tk.Label(
-            account_card,
-            text="Your account details and balance will appear here "
-                 "after you create a bank account.",
+            balance_card,
+            text="TOTAL ACCOUNT BALANCE",
+            font=("Arial", 10, "bold"),
+            fg="#D9E9FF",
+            bg="#173C70"
+        ).pack(anchor="w")
+
+        # Display the actual total balance.
+        tk.Label(
+            balance_card,
+            text=f"€{total_balance:,.2f}",
+            font=("Arial", 30, "bold"),
+            fg="white",
+            bg="#173C70"
+        ).pack(anchor="w", pady=8)
+
+        # Display the number of customer accounts.
+        account_count = len(user["accounts"])
+
+        tk.Label(
+            balance_card,
+            text=f"Across {account_count} bank account(s)",
             font=("Arial", 10),
-            fg=self.muted_color,
-            bg=self.card_color,
-            wraplength=650,
-            justify="left"
-        ).pack(
-            anchor="w",
-            padx=25,
-            pady=(5, 25)
-        )
+            fg="#D9E9FF",
+            bg="#173C70"
+        ).pack(anchor="w")
 
+    
         # --------------------------------------------------
-        # BANKING SERVICES INFORMATION
+        # QUICK BANKING ACTIONS
         # --------------------------------------------------
 
-        # Create a section for future banking services.
-        services_card = tk.Frame(
-            content,
-            bg=self.card_color
-        )
-
-        services_card.pack(
-            fill="x",
-            pady=20
-        )
-
-        # Display the services heading.
+        # Create a heading for the banking actions.
         tk.Label(
-            services_card,
-            text="YOUR BANKING SERVICES",
-            font=("Arial", 13, "bold"),
-            fg=self.cyan_color,
-            bg=self.card_color
-        ).pack(
-            anchor="w",
-            padx=25,
-            pady=(20, 10)
-        )
-
-        # Explain which services will be added next.
-        tk.Label(
-            services_card,
-            text="Account creation, deposits, withdrawals and "
-                 "transaction history will be available here.",
-            font=("Arial", 10),
-            fg=self.muted_color,
-            bg=self.card_color,
-            wraplength=750,
-            justify="left"
-        ).pack(
-            anchor="w",
-            padx=25,
-            pady=(0, 20)
-        )
-
-        # --------------------------------------------------
-        # DASHBOARD FOOTER
-        # --------------------------------------------------
-
-        # Display the dashboard footer.
-        tk.Label(
-            content,
-            text="NOVA BANK  |  Secure Banking Experience",
-            font=("Arial", 9),
-            fg="#64748B",
+            main_area,
+            text="QUICK ACTIONS",
+            font=("Arial", 14, "bold"),
+            fg="white",
             bg=self.bg_color
         ).pack(
-            side="bottom",
-            pady=15
+            anchor="w",
+            padx=40,
+            pady=(25, 12)
         )
+
+        # Create a frame to hold the action buttons.
+        actions_frame = tk.Frame(
+            main_area,
+            bg=self.bg_color
+        )
+
+        actions_frame.pack(
+            fill="x",
+            padx=40
+        )
+
+        # Allow the action columns to share available space.
+        for column in range(4):
+            actions_frame.grid_columnconfigure(
+                column,
+                weight=1
+            )
+
+        # Define the available banking actions.
+        actions = [
+            ("＋ DEPOSIT", "Add money to your account",
+             lambda: self.deposit_money(user)),
+
+            ("↗ WITHDRAW", "Withdraw money",
+             lambda: self.withdraw_money(user)),
+
+            ("↔ TRANSACTIONS", "View account activity",
+             lambda: self.show_transactions(user)),
+
+            ("▤ MY ACCOUNTS", "Manage your accounts",
+             lambda: self.show_accounts(user))
+        ]
+
+        # Create a card for each banking action.
+        for column, (title, description, command) in enumerate(actions):
+            # Create the action card.
+            action_card = tk.Frame(
+                actions_frame,
+                bg=self.card_color,
+                padx=12,
+                pady=18
+            )
+
+            action_card.grid(
+                row=0,
+                column=column,
+                sticky="nsew",
+                padx=5
+            )
+
+            # Display the action title.
+            tk.Label(
+                action_card,
+                text=title,
+                font=("Arial", 10, "bold"),
+                fg=self.cyan_color,
+                bg=self.card_color
+            ).pack(pady=(0, 8))
+
+            # Display a short action description.
+            tk.Label(
+                action_card,
+                text=description,
+                font=("Arial", 9),
+                fg=self.muted_color,
+                bg=self.card_color,
+                wraplength=130
+            ).pack()
+
+            # Create a button to perform the selected banking action.
+            tk.Button(
+                action_card,
+                text="OPEN",
+                font=("Arial", 9, "bold"),
+                bg=self.blue_color,
+                fg="white",
+                activebackground="#0369A1",
+                activeforeground="white",
+                relief="flat",
+                cursor="hand2",
+                command=command,
+                padx=15,
+                pady=6
+            ).pack(pady=(12, 0))
+
+
+        # --------------------------------------------------
+        # ACCOUNT OVERVIEW
+        # --------------------------------------------------
+
+        # Create a heading for the customer's accounts.
+        tk.Label(
+            main_area,
+            text="ACCOUNT OVERVIEW",
+            font=("Arial", 14, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(
+            anchor="w",
+            padx=40,
+            pady=(30, 12)
+        )
+
+        # Check whether the customer has any bank accounts.
+        if user["accounts"]:
+
+            # Display each customer's bank account.
+            for account in user["accounts"]:
+
+                # Create an account information card.
+                account_card = tk.Frame(
+                    main_area,
+                    bg=self.card_color,
+                    padx=20,
+                    pady=15
+                )
+
+                account_card.pack(
+                    fill="x",
+                    padx=40,
+                    pady=5
+                )
+
+                # Display the account number.
+                tk.Label(
+                    account_card,
+                    text=f"Account Number: {account.account_number}",
+                    font=("Arial", 11, "bold"),
+                    fg=self.cyan_color,
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+                # Display the account holder.
+                tk.Label(
+                    account_card,
+                    text=f"Account Holder: {account.account_holder}",
+                    font=("Arial", 10),
+                    fg="white",
+                    bg=self.card_color
+                ).pack(anchor="w", pady=5)
+
+                # Display the current account balance.
+                tk.Label(
+                    account_card,
+                    text=f"Available Balance: €{account.balance:,.2f}",
+                    font=("Arial", 11, "bold"),
+                    fg="#4ADE80",
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+        else:
+
+            # Inform the customer that no accounts exist.
+            tk.Label(
+                main_area,
+                text="You have not opened a bank account yet.",
+                font=("Arial", 10),
+                fg=self.muted_color,
+                bg=self.bg_color
+            ).pack(
+                anchor="w",
+                padx=40
+            )
+
+
+
+        # --------------------------------------------------
+        # RECENT TRANSACTIONS
+        # --------------------------------------------------
+
+        # Create a heading for recent transactions.
+        tk.Label(
+            main_area,
+            text="RECENT TRANSACTIONS",
+            font=("Arial", 14, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(
+            anchor="w",
+            padx=40,
+            pady=(30, 12)
+        )
+
+        # Collect transactions from all customer accounts.
+        recent_transactions = []
+
+        for account in user["accounts"]:
+            for transaction in account.transactions:
+                recent_transactions.append(
+                    (account.account_number, transaction)
+                )
+
+        # Display the most recent five transactions.
+        recent_transactions = recent_transactions[-5:]
+        recent_transactions.reverse()
+
+        if recent_transactions:
+
+            for account_number, transaction in recent_transactions:
+
+                tk.Label(
+                    main_area,
+                    text=(
+                        f"{transaction['type']}  |  "
+                        f"Account: {account_number}  |  "
+                        f"€{transaction['amount']:,.2f}  |  "
+                        f"Balance: €{transaction['balance']:,.2f}"
+                    ),
+                    font=("Arial", 10),
+                    fg="white",
+                    bg=self.card_color,
+                    padx=15,
+                    pady=12
+                ).pack(
+                    fill="x",
+                    padx=40,
+                    pady=3
+                )
+
+        else:
+
+            tk.Label(
+                main_area,
+                text="No transactions yet.",
+                font=("Arial", 10),
+                fg=self.muted_color,
+                bg=self.bg_color
+            ).pack(
+                anchor="w",
+                padx=40
+            )
+
+    # ==================================================
+    # CREATE CUSTOMER BANK ACCOUNT
+    # ==================================================
+
+    def create_customer_account(self, user):
+        """Create a new bank account for the signed-in customer."""
+
+        # Get the customer's full name.
+        full_name = f"{user['first_name']} {user['last_name']}"
+
+        # Create a new bank account through the Bank class.
+        account = self.bank.create_account(full_name)
+
+        # Add the new account to this customer's account list.
+        user["accounts"].append(account)
+
+        # Refresh the dashboard to display the new account.
+        self.show_dashboard(user)
+
+
+    # Sign out the current customer and return to the login screen.
+    def sign_out(self):
+        # Clear the currently logged-in customer.
+        self.current_user = None
+
+        # Return to the login screen.
+        self.show_login()  
+
+
+    # ==================================================
+    # DEPOSIT MONEY
+    # ==================================================
+
+    def deposit_money(self, user):
+        """Deposit money into the customer's selected account."""
+
+        # Check whether the customer has any accounts.
+        if not user["accounts"]:
+            messagebox.showwarning(
+                "No Accounts",
+                "Please open a bank account before making a deposit."
+            )
+            return
+
+        # Ask the customer for the account number.
+        account_number = simpledialog.askstring(
+            "Deposit Money",
+            "Enter your account number:"
+        )
+
+        if account_number is None:
+            return
+
+        # Find the selected account among this customer's accounts.
+        account = next(
+            (
+                acc for acc in user["accounts"]
+                if str(acc.account_number) == account_number.strip()
+            ),
+            None
+        )
+
+        if account is None:
+            messagebox.showerror(
+                "Account Not Found",
+                "Please enter a valid account number."
+            )
+            return
+
+        # Ask for the deposit amount.
+        amount = simpledialog.askfloat(
+            "Deposit Money",
+            "Enter the amount to deposit (€):",
+            minvalue=0.01
+        )
+
+        if amount is None:
+            return
+
+        # Perform the deposit.
+        if account.deposit(amount):
+            messagebox.showinfo(
+                "Deposit Successful",
+                f"€{amount:,.2f} deposited successfully."
+            )
+
+            # Refresh the dashboard with the updated balance.
+            self.show_dashboard(user)
+
+        else:
+            messagebox.showerror(
+                "Deposit Failed",
+                "The deposit could not be completed."
+            )
+
+
+    # ==================================================
+    # WITHDRAW MONEY
+    # ==================================================
+
+    def withdraw_money(self, user):
+        """Withdraw money from the customer's selected account."""
+
+        # Check whether the customer has any accounts.
+        if not user["accounts"]:
+            messagebox.showwarning(
+                "No Accounts",
+                "Please open a bank account before withdrawing money."
+            )
+            return
+
+        # Ask the customer for the account number.
+        account_number = simpledialog.askstring(
+            "Withdraw Money",
+            "Enter your account number:"
+        )
+
+        if account_number is None:
+            return
+
+        # Find the selected account among this customer's accounts.
+        account = next(
+            (
+                acc for acc in user["accounts"]
+                if str(acc.account_number) == account_number.strip()
+            ),
+            None
+        )
+
+        if account is None:
+            messagebox.showerror(
+                "Account Not Found",
+                "Please enter a valid account number."
+            )
+            return
+
+        # Ask for the withdrawal amount.
+        amount = simpledialog.askfloat(
+            "Withdraw Money",
+            "Enter the amount to withdraw (€):",
+            minvalue=0.01
+        )
+
+        if amount is None:
+            return
+
+        # Perform the withdrawal.
+        if account.withdraw(amount):
+            messagebox.showinfo(
+                "Withdrawal Successful",
+                f"€{amount:,.2f} withdrawn successfully."
+            )
+
+            # Refresh the dashboard with the updated balance.
+            self.show_dashboard(user)
+
+        else:
+            messagebox.showerror(
+                "Withdrawal Failed",
+                "Insufficient balance or invalid withdrawal amount."
+            )
+
+    # ==================================================
+    # MY ACCOUNTS
+    # ==================================================
+
+    def show_accounts(self, user):
+        """Display all bank accounts belonging to the customer."""
+
+        # Create the accounts window.
+        window = tk.Toplevel(self.root)
+        window.title("NOVA BANK - My Accounts")
+        window.geometry("650x500")
+        window.configure(bg=self.bg_color)
+
+        # Display the heading.
+        tk.Label(
+            window,
+            text="MY BANK ACCOUNTS",
+            font=("Arial", 20, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(pady=25)
+
+        # Display the customer's accounts.
+        if user["accounts"]:
+
+            for account in user["accounts"]:
+
+                account_card = tk.Frame(
+                    window,
+                    bg=self.card_color,
+                    padx=20,
+                    pady=15
+                )
+
+                account_card.pack(fill="x", padx=30, pady=8)
+
+                tk.Label(
+                    account_card,
+                    text=f"Account Number: {account.account_number}",
+                    font=("Arial", 11, "bold"),
+                    fg=self.cyan_color,
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+                tk.Label(
+                    account_card,
+                    text=f"Account Holder: {account.account_holder}",
+                    fg="white",
+                    bg=self.card_color
+                ).pack(anchor="w", pady=5)
+
+                tk.Label(
+                    account_card,
+                    text=f"Balance: €{account.balance:,.2f}",
+                    font=("Arial", 11, "bold"),
+                    fg="#4ADE80",
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+        else:
+            tk.Label(
+                window,
+                text="You do not have any bank accounts yet.",
+                fg=self.muted_color,
+                bg=self.bg_color
+            ).pack(pady=20)
+
+        # Create a function to open a new account.
+        def open_new_account():
+            window.destroy()
+            self.create_customer_account(user)
+
+        # Add the Open New Account button.
+        tk.Button(
+            window,
+            text="+ OPEN NEW ACCOUNT",
+            font=("Arial", 10, "bold"),
+            bg=self.blue_color,
+            fg="white",
+            relief="flat",
+            cursor="hand2",
+            command=open_new_account,
+            padx=20,
+            pady=12
+        ).pack(pady=25)   
+
+
+    # ==================================================
+    # TRANSACTION HISTORY
+    # ==================================================
+
+    def show_transactions(self, user):
+        """Display the customer's transaction history."""
+
+        # Create the transaction history window.
+        window = tk.Toplevel(self.root)
+        window.title("NOVA BANK - Transactions")
+        window.geometry("750x550")
+        window.configure(bg=self.bg_color)
+
+        # Display the page heading.
+        tk.Label(
+            window,
+            text="TRANSACTION HISTORY",
+            font=("Arial", 20, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(pady=25)
+
+        # Collect transactions from the customer's accounts.
+        transactions = []
+
+        for account in user["accounts"]:
+            for transaction in account.transactions:
+                transactions.append(
+                    (account.account_number, transaction)
+                )
+
+        # Display newest transactions first.
+        transactions.reverse()
+
+        if transactions:
+            for account_number, transaction in transactions:
+
+                # Create a card for each transaction.
+                transaction_card = tk.Frame(
+                    window,
+                    bg=self.card_color,
+                    padx=15,
+                    pady=12
+                )
+                transaction_card.pack(
+                    fill="x",
+                    padx=25,
+                    pady=5
+                )
+
+                tk.Label(
+                    transaction_card,
+                    text=f"{transaction['type']} - €{transaction['amount']:,.2f}",
+                    font=("Arial", 11, "bold"),
+                    fg=self.cyan_color,
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+                tk.Label(
+                    transaction_card,
+                    text=(
+                        f"Account: {account_number}  |  "
+                        f"Balance after transaction: "
+                        f"€{transaction['balance']:,.2f}"
+                    ),
+                    font=("Arial", 9),
+                    fg="white",
+                    bg=self.card_color
+                ).pack(anchor="w", pady=5)
+
+        else:
+            tk.Label(
+                window,
+                text="No transactions available yet.",
+                fg=self.muted_color,
+                bg=self.bg_color
+            ).pack(pady=20)
+
+    
+    # ==================================================
+    # CUSTOMER PROFILE
+    # ==================================================
+
+    def show_profile(self, user):
+        """Display the signed-in customer's profile."""
+
+        # Create the profile window.
+        window = tk.Toplevel(self.root)
+        window.title("NOVA BANK - My Profile")
+        window.geometry("550x450")
+        window.configure(bg=self.bg_color)
+
+        # Display the profile heading.
+        tk.Label(
+            window,
+            text="MY PROFILE",
+            font=("Arial", 20, "bold"),
+            fg="white",
+            bg=self.bg_color
+        ).pack(pady=30)
+
+        # Find the username of the signed-in customer.
+        username = next(
+            (
+                name for name, details in self.users.items()
+                if details is user
+            ),
+            "Unknown"
+        )
+
+        # Store the customer's profile information.
+        profile_details = [
+            ("First Name", user["first_name"]),
+            ("Last Name", user["last_name"]),
+            ("Username", username),
+            ("Email Address", user["email"]),
+            ("Number of Accounts", str(len(user["accounts"])))
+        ]
+
+        # Display each profile detail.
+        for label, value in profile_details:
+
+            tk.Label(
+                window,
+                text=f"{label}:  {value}",
+                font=("Arial", 11),
+                fg="white",
+                bg=self.card_color,
+                padx=20,
+                pady=12
+            ).pack(
+                fill="x",
+                padx=40,
+                pady=5
+            )
+
 
 
 if __name__ == "__main__":

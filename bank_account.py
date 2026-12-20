@@ -34,12 +34,14 @@ class BankAccount:
         self.transactions = []
 
     
+    
     def deposit(self, amount):
         """Deposit money and record the transaction."""
 
+        # Check that the deposit amount is positive.
         if amount <= 0:
             print("Error: Deposit amount must be positive.")
-            return
+            return False
 
         # Update the account balance.
         self.balance += amount
@@ -53,18 +55,21 @@ class BankAccount:
 
         print(f"Successfully deposited €{amount:.2f}.")
 
+        # Tell the GUI that the deposit succeeded.
+        return True
 
-    
     def withdraw(self, amount):
         """Withdraw money and record the transaction."""
 
+        # Check that the withdrawal amount is positive.
         if amount <= 0:
             print("Error: Withdrawal amount must be positive.")
-            return
+            return False
 
+        # Check whether sufficient funds are available.
         if amount > self.balance:
             print("Error: Insufficient balance.")
-            return
+            return False
 
         # Update the account balance.
         self.balance -= amount
@@ -77,6 +82,9 @@ class BankAccount:
         })
 
         print(f"Successfully withdrew €{amount:.2f}.")
+
+        # Tell the GUI that the withdrawal succeeded.
+        return True
 
     
     def display_transaction_history(self):
