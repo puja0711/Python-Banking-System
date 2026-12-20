@@ -19,6 +19,12 @@ import re
 # Import the Bank class to manage customer accounts.
 from bank import Bank
 
+# Import the Database class to store customer information permanently.
+from database import Database
+
+# Import BankAccount to restore saved customer accounts.
+from bank_account import BankAccount
+
 
 # ==================================================
 # LOGIN WINDOW CLASS
@@ -35,10 +41,11 @@ class LoginWindow:
         # Store the main application window.
         self.root = root
 
-        # Store registered customers temporarily.
-        # We will connect this to an SQLite database later.
+        # Keep an in-memory cache for the current customer session.
         self.users = {}
         self.bank = Bank()
+        # Connect the application to the SQLite database.
+        self.database = Database()
 
         # Store the currently signed-in customer.
         self.current_user = None
@@ -741,7 +748,7 @@ class LoginWindow:
         # --------------------------------------------------
 
         # Prevent customers from using an existing username.
-        if username in self.users:
+        if self.database.username_exists(username):
 
             self.register_message.config(
                 text="This username is already registered.",
@@ -779,19 +786,25 @@ class LoginWindow:
         # SAVE CUSTOMER DETAILS
         # --------------------------------------------------
 
-        # Store the new customer's details in the users dictionary.
-        self.users[username] = {
-            "first_name": first_name,
-            "last_name": last_name,
-            "email": email,
-            "password": password,
-             
-        # Store this customer's bank accounts.
-            "accounts": []
-            
-        }
+        # Save the new customer's details in the SQLite database.
+        registration_successful = self.database.register_user(
+            first_name,
+            last_name,
+            email,
+            username,
+            password
+        )
 
-        # Return to the login screen after registration.
+        # Check whether the registration was successful.
+        if not registration_successful:
+
+            self.register_message.config(
+                text="This username or email is already registered.",
+                fg="#F87171"
+            )
+            return
+
+        # Return to the login screen after successful registration.
         self.show_login(
             "Account created successfully! Please sign in."
         )
@@ -830,13 +843,16 @@ class LoginWindow:
         # --------------------------------------------------
 
         # Find the registered customer using the username.
-        user = self.users.get(username)
+        user = self.database.authenticate_user(username, password)
 
         # Compare the entered password with the stored password.
-        if user and user["password"] == password:
+        if user:
 
             # Store the signed-in customer.
             self.current_user = user
+
+            # Load the customer's previously saved bank accounts.
+            self.load_customer_accounts(user)
 
             # Open the customer dashboard after successful login.
             self.show_dashboard(user)
@@ -848,6 +864,43 @@ class LoginWindow:
                 text="Invalid username or password.",
                 fg="#F87171"
             )
+
+    # ==================================================
+    # LOAD CUSTOMER BANK ACCOUNTS
+    # ==================================================
+
+    def load_customer_accounts(self, user):
+        """Restore the customer's saved accounts from the database."""
+
+        # Clear the current account list.
+        user["accounts"] = []
+
+        # Clear the bank's current account collection.
+        self.bank.accounts = {}
+
+        # Load all accounts belonging to this customer.
+        saved_accounts = self.database.get_accounts(user["id"])
+
+        # Recreate each BankAccount object.
+        for account_data in saved_accounts:
+            account = BankAccount(
+                account_data["account_number"],
+                account_data["account_holder"],
+                account_data["balance"]
+            )
+
+            # Restore the transaction history.
+            account.transactions = account_data["transactions"]
+
+            # Add the account to the customer's account list.
+            user["accounts"].append(account)
+
+            # Add the account to the bank's account collection.
+            self.bank.accounts[account.account_number] = account
+
+        # Update the next account number.
+        if self.bank.accounts:
+            self.bank.next_account_number = max(self.bank.accounts) + 1
 
 
     # ==================================================
@@ -872,7 +925,7 @@ class LoginWindow:
         sidebar = tk.Frame(
             self.root,
             bg="#101D35",
-            width=250
+            width=280
         )
 
         sidebar.pack(side="left", fill="y")
@@ -1068,7 +1121,10 @@ class LoginWindow:
         )
 
         # Display the customer's welcome message.
-        full_name = f"{user['first_name']} {user['last_name']}"
+        full_name = (
+            f"{user['first_name'].title()} "
+            f"{user['last_name'].title()}"
+        )
 
         tk.Label(
             header,
@@ -1107,8 +1163,9 @@ class LoginWindow:
             pady=(0, 25)
         )
 
+    
         # --------------------------------------------------
-        # TOTAL ACCOUNT BALANCE
+        # ACCOUNT SUMMARY CARDS
         # --------------------------------------------------
 
         # Calculate the total balance across all customer accounts.
@@ -1116,47 +1173,107 @@ class LoginWindow:
             account.balance for account in user["accounts"]
         )
 
-        # Create the total balance card.
-        balance_card = tk.Frame(
+        # Calculate the number of customer accounts.
+        account_count = len(user["accounts"])
+
+        # Create a frame to hold both summary cards.
+        summary_frame = tk.Frame(
             main_area,
-            bg="#173C70",
-            padx=25,
-            pady=22
+            bg=self.bg_color
         )
 
-        balance_card.pack(
+        summary_frame.pack(
             fill="x",
             padx=40,
             pady=5
         )
 
-        # Display the balance card heading.
+        # Give both cards equal space.
+        summary_frame.grid_columnconfigure(0, weight=1)
+        summary_frame.grid_columnconfigure(1, weight=1)
+
+        # --------------------------------------------------
+        # TOTAL ACCOUNTS CARD
+        # --------------------------------------------------
+
+        accounts_card = tk.Frame(
+            summary_frame,
+            bg="#0755A5",
+            padx=20,
+            pady=22
+        )
+
+        accounts_card.grid(
+            row=0,
+            column=0,
+            sticky="nsew",
+            padx=(0, 10)
+        )
+
+        tk.Label(
+            accounts_card,
+            text="TOTAL ACCOUNTS",
+            font=("Arial", 11, "bold"),
+            fg="#D9E9FF",
+            bg="#0755A5"
+        ).pack(anchor="w")
+
+        tk.Label(
+            accounts_card,
+            text=str(account_count),
+            font=("Arial", 30, "bold"),
+            fg="white",
+            bg="#0755A5"
+        ).pack(anchor="w", pady=8)
+
+        tk.Label(
+            accounts_card,
+            text="Your active bank accounts",
+            font=("Arial", 10),
+            fg="#D9E9FF",
+            bg="#0755A5"
+        ).pack(anchor="w")
+
+        # --------------------------------------------------
+        # TOTAL BALANCE CARD
+        # --------------------------------------------------
+
+        balance_card = tk.Frame(
+            summary_frame,
+            bg="#087F75",
+            padx=20,
+            pady=22
+        )
+
+        balance_card.grid(
+            row=0,
+            column=1,
+            sticky="nsew",
+            padx=(10, 0)
+        )
+
         tk.Label(
             balance_card,
             text="TOTAL ACCOUNT BALANCE",
-            font=("Arial", 10, "bold"),
-            fg="#D9E9FF",
-            bg="#173C70"
+            font=("Arial", 11, "bold"),
+            fg="#D9FFF5",
+            bg="#087F75"
         ).pack(anchor="w")
 
-        # Display the actual total balance.
         tk.Label(
             balance_card,
             text=f"€{total_balance:,.2f}",
             font=("Arial", 30, "bold"),
             fg="white",
-            bg="#173C70"
+            bg="#087F75"
         ).pack(anchor="w", pady=8)
-
-        # Display the number of customer accounts.
-        account_count = len(user["accounts"])
 
         tk.Label(
             balance_card,
-            text=f"Across {account_count} bank account(s)",
+            text="Combined balance of your accounts",
             font=("Arial", 10),
-            fg="#D9E9FF",
-            bg="#173C70"
+            fg="#D9FFF5",
+            bg="#087F75"
         ).pack(anchor="w")
 
     
@@ -1263,151 +1380,215 @@ class LoginWindow:
             ).pack(pady=(12, 0))
 
 
+    
+    
         # --------------------------------------------------
-        # ACCOUNT OVERVIEW
+        # ACCOUNT OVERVIEW AND RECENT TRANSACTIONS
         # --------------------------------------------------
 
-        # Create a heading for the customer's accounts.
-        tk.Label(
+        # Create a frame to display both sections side by side.
+        lower_sections_frame = tk.Frame(
             main_area,
-            text="ACCOUNT OVERVIEW",
-            font=("Arial", 14, "bold"),
-            fg="white",
             bg=self.bg_color
-        ).pack(
-            anchor="w",
-            padx=40,
-            pady=(30, 12)
         )
 
-        # Check whether the customer has any bank accounts.
+        lower_sections_frame.pack(
+            fill="x",
+            padx=40,
+            pady=(30, 20)
+        )
+
+        # Create two equal columns.
+        lower_sections_frame.grid_columnconfigure(0, weight=1)
+        lower_sections_frame.grid_columnconfigure(1, weight=1)
+
+        # --------------------------------------------------
+        # ACCOUNT OVERVIEW COLUMN
+        # --------------------------------------------------
+
+        account_column = tk.Frame(
+            lower_sections_frame,
+            bg=self.bg_color
+        )
+
+        account_column.grid(
+            row=0,
+            column=0,
+            sticky="nsew",
+            padx=(0, 15)
+        )
+
+        tk.Label(
+            account_column,
+            text="ACCOUNT OVERVIEW",
+            font=("Arial", 13, "bold"),
+            fg=self.text_color,
+            bg=self.bg_color
+        ).pack(anchor="w", pady=(0, 15))
+
         if user["accounts"]:
 
-            # Display each customer's bank account.
             for account in user["accounts"]:
 
-                # Create an account information card.
                 account_card = tk.Frame(
-                    main_area,
-                    bg=self.card_color,
-                    padx=20,
-                    pady=15
+                    account_column,
+                    bg="#172B49",
+                    padx=18,
+                    pady=16
                 )
 
                 account_card.pack(
                     fill="x",
-                    padx=40,
-                    pady=5
+                    pady=(0, 12)
                 )
 
-                # Display the account number.
                 tk.Label(
                     account_card,
-                    text=f"Account Number: {account.account_number}",
+                    text=f"Account #{account.account_number}",
                     font=("Arial", 11, "bold"),
-                    fg=self.cyan_color,
-                    bg=self.card_color
+                    fg=self.text_color,
+                    bg="#172B49"
                 ).pack(anchor="w")
 
-                # Display the account holder.
                 tk.Label(
                     account_card,
-                    text=f"Account Holder: {account.account_holder}",
+                    text=account.account_holder,
                     font=("Arial", 10),
-                    fg="white",
-                    bg=self.card_color
-                ).pack(anchor="w", pady=5)
+                    fg=self.muted_color,
+                    bg="#172B49"
+                ).pack(anchor="w", pady=(5, 8))
 
-                # Display the current account balance.
                 tk.Label(
                     account_card,
-                    text=f"Available Balance: €{account.balance:,.2f}",
-                    font=("Arial", 11, "bold"),
-                    fg="#4ADE80",
-                    bg=self.card_color
+                    text=f"€{account.balance:,.2f}",
+                    font=("Arial", 16, "bold"),
+                    fg="#36C98F",
+                    bg="#172B49"
                 ).pack(anchor="w")
 
         else:
 
-            # Inform the customer that no accounts exist.
             tk.Label(
-                main_area,
-                text="You have not opened a bank account yet.",
+                account_column,
+                text="No bank accounts yet.",
                 font=("Arial", 10),
                 fg=self.muted_color,
                 bg=self.bg_color
-            ).pack(
-                anchor="w",
-                padx=40
-            )
-
-
+            ).pack(anchor="w")
 
         # --------------------------------------------------
-        # RECENT TRANSACTIONS
+        # RECENT TRANSACTIONS COLUMN
         # --------------------------------------------------
 
-        # Create a heading for recent transactions.
-        tk.Label(
-            main_area,
-            text="RECENT TRANSACTIONS",
-            font=("Arial", 14, "bold"),
-            fg="white",
+        transaction_column = tk.Frame(
+            lower_sections_frame,
             bg=self.bg_color
-        ).pack(
-            anchor="w",
-            padx=40,
-            pady=(30, 12)
         )
 
-        # Collect transactions from all customer accounts.
+        transaction_column.grid(
+            row=0,
+            column=1,
+            sticky="nsew",
+            padx=(15, 0)
+        )
+
+        tk.Label(
+            transaction_column,
+            text="RECENT TRANSACTIONS",
+            font=("Arial", 13, "bold"),
+            fg=self.text_color,
+            bg=self.bg_color
+        ).pack(anchor="w", pady=(0, 15))
+
         recent_transactions = []
 
         for account in user["accounts"]:
+
             for transaction in account.transactions:
+
                 recent_transactions.append(
                     (account.account_number, transaction)
                 )
 
-        # Display the most recent five transactions.
-        recent_transactions = recent_transactions[-5:]
-        recent_transactions.reverse()
+        # Sort transactions by date, newest first.
+        recent_transactions.sort(
+            key=lambda item: item[1].get("date", ""),
+            reverse=True
+        )
+
+        # Display only the five most recent transactions.
+        recent_transactions = recent_transactions[:5]
 
         if recent_transactions:
 
             for account_number, transaction in recent_transactions:
 
-                tk.Label(
-                    main_area,
-                    text=(
-                        f"{transaction['type']}  |  "
-                        f"Account: {account_number}  |  "
-                        f"€{transaction['amount']:,.2f}  |  "
-                        f"Balance: €{transaction['balance']:,.2f}"
-                    ),
-                    font=("Arial", 10),
-                    fg="white",
-                    bg=self.card_color,
+                transaction_card = tk.Frame(
+                    transaction_column,
+                    bg="#172B49",
                     padx=15,
                     pady=12
-                ).pack(
-                    fill="x",
-                    padx=40,
-                    pady=3
                 )
+
+                transaction_card.pack(
+                    fill="x",
+                    pady=(0, 10)
+                )
+
+                transaction_type = transaction["type"]
+                amount = transaction["amount"]
+
+                transaction_color = (
+                    "#36C98F"
+                    if transaction_type == "Deposit"
+                    else "#FF7777"
+                )
+
+                tk.Label(
+                    transaction_card,
+                    text=transaction_type.upper(),
+                    font=("Arial", 10, "bold"),
+                    fg=transaction_color,
+                    bg="#172B49"
+                ).pack(anchor="w")
+
+                tk.Label(
+                    transaction_card,
+                    text=f"Account #{account_number}",
+                    font=("Arial", 9),
+                    fg=self.muted_color,
+                    bg="#172B49"
+                ).pack(anchor="w", pady=(3, 3))
+
+                tk.Label(
+                    transaction_card,
+                    text=f"€{amount:,.2f}",
+                    font=("Arial", 13, "bold"),
+                    fg=self.text_color,
+                    bg="#172B49"
+                ).pack(anchor="w")
+
+                transaction_date = transaction.get("date", "")
+
+                if transaction_date:
+
+                    tk.Label(
+                        transaction_card,
+                        text=transaction_date,
+                        font=("Arial", 8),
+                        fg=self.muted_color,
+                        bg="#172B49"
+                    ).pack(anchor="w", pady=(4, 0))
 
         else:
 
             tk.Label(
-                main_area,
+                transaction_column,
                 text="No transactions yet.",
                 font=("Arial", 10),
                 fg=self.muted_color,
                 bg=self.bg_color
-            ).pack(
-                anchor="w",
-                padx=40
-            )
+            ).pack(anchor="w")
 
     # ==================================================
     # CREATE CUSTOMER BANK ACCOUNT
@@ -1419,30 +1600,33 @@ class LoginWindow:
         # Get the customer's full name.
         full_name = f"{user['first_name']} {user['last_name']}"
 
-        # Create a new bank account through the Bank class.
-        account = self.bank.create_account(full_name)
+        # Create and save a new bank account in the database.
+        account_number = self.database.create_account(
+            user["id"],
+            full_name
+        )
+
+        # Create the BankAccount object using the saved account number.
+        account = BankAccount(account_number, full_name)
 
         # Add the new account to this customer's account list.
         user["accounts"].append(account)
 
+        # Add the account to the bank's account collection.
+        self.bank.accounts[account_number] = account
+
+        # Update the next available account number.
+        self.bank.next_account_number = account_number + 1
+
         # Refresh the dashboard to display the new account.
         self.show_dashboard(user)
-
-
-    # Sign out the current customer and return to the login screen.
-    def sign_out(self):
-        # Clear the currently logged-in customer.
-        self.current_user = None
-
-        # Return to the login screen.
-        self.show_login()  
 
 
     # ==================================================
     # DEPOSIT MONEY
     # ==================================================
 
-    def deposit_money(self, user):
+    def deposit_money(self, user, selected_account=None):
         """Deposit money into the customer's selected account."""
 
         # Check whether the customer has any accounts.
@@ -1453,23 +1637,28 @@ class LoginWindow:
             )
             return
 
-        # Ask the customer for the account number.
-        account_number = simpledialog.askstring(
-            "Deposit Money",
-            "Enter your account number:"
-        )
+        # Use the selected account if one was provided.
+        if selected_account is not None:
+            account = selected_account
 
-        if account_number is None:
-            return
+        else:
+            # Ask the customer for the account number.
+            account_number = simpledialog.askstring(
+                "Deposit Money",
+                "Enter your account number:"
+            )
 
-        # Find the selected account among this customer's accounts.
-        account = next(
-            (
-                acc for acc in user["accounts"]
-                if str(acc.account_number) == account_number.strip()
-            ),
-            None
-        )
+            if account_number is None:
+                return
+
+            # Find the selected account among this customer's accounts.
+            account = next(
+                (
+                    acc for acc in user["accounts"]
+                    if str(acc.account_number) == account_number.strip()
+                ),
+                None
+            )
 
         if account is None:
             messagebox.showerror(
@@ -1490,6 +1679,29 @@ class LoginWindow:
 
         # Perform the deposit.
         if account.deposit(amount):
+
+            # Save the updated balance and transaction in the database.
+            saved = self.database.save_transaction(
+                user["id"],
+                account.account_number,
+                "Deposit",
+                amount,
+                account.balance
+            )
+
+            # Check whether the transaction was saved successfully.
+            if not saved:
+                messagebox.showerror(
+                    "Database Error",
+                    "Could not save the transaction."
+                )
+
+                # Restore the account information from the database.
+                self.load_customer_accounts(user)
+                self.show_dashboard(user)
+                return
+
+            # Display a success message.
             messagebox.showinfo(
                 "Deposit Successful",
                 f"€{amount:,.2f} deposited successfully."
@@ -1501,42 +1713,47 @@ class LoginWindow:
         else:
             messagebox.showerror(
                 "Deposit Failed",
-                "The deposit could not be completed."
+                "Please enter a valid deposit amount."
             )
 
-
+        
     # ==================================================
     # WITHDRAW MONEY
     # ==================================================
 
-    def withdraw_money(self, user):
+    def withdraw_money(self, user, selected_account=None):
         """Withdraw money from the customer's selected account."""
 
         # Check whether the customer has any accounts.
         if not user["accounts"]:
             messagebox.showwarning(
                 "No Accounts",
-                "Please open a bank account before withdrawing money."
+                "Please open a bank account before making a withdrawal."
             )
             return
 
-        # Ask the customer for the account number.
-        account_number = simpledialog.askstring(
-            "Withdraw Money",
-            "Enter your account number:"
-        )
+        # Use the selected account if one was provided.
+        if selected_account is not None:
+            account = selected_account
 
-        if account_number is None:
-            return
+        else:
+            # Ask the customer for the account number.
+            account_number = simpledialog.askstring(
+                "Withdraw Money",
+                "Enter your account number:"
+            )
 
-        # Find the selected account among this customer's accounts.
-        account = next(
-            (
-                acc for acc in user["accounts"]
-                if str(acc.account_number) == account_number.strip()
-            ),
-            None
-        )
+            if account_number is None:
+                return
+
+            # Find the selected account among this customer's accounts.
+            account = next(
+                (
+                    acc for acc in user["accounts"]
+                    if str(acc.account_number) == account_number.strip()
+                ),
+                None
+            )
 
         if account is None:
             messagebox.showerror(
@@ -1557,6 +1774,29 @@ class LoginWindow:
 
         # Perform the withdrawal.
         if account.withdraw(amount):
+
+            # Save the updated balance and transaction in the database.
+            saved = self.database.save_transaction(
+                user["id"],
+                account.account_number,
+                "Withdrawal",
+                amount,
+                account.balance
+            )
+
+            # Check whether the transaction was saved successfully.
+            if not saved:
+                messagebox.showerror(
+                    "Database Error",
+                    "Could not save the transaction."
+                )
+
+                # Restore the account information from the database.
+                self.load_customer_accounts(user)
+                self.show_dashboard(user)
+                return
+
+            # Display a success message.
             messagebox.showinfo(
                 "Withdrawal Successful",
                 f"€{amount:,.2f} withdrawn successfully."
@@ -1571,9 +1811,6 @@ class LoginWindow:
                 "Insufficient balance or invalid withdrawal amount."
             )
 
-    # ==================================================
-    # MY ACCOUNTS
-    # ==================================================
 
     def show_accounts(self, user):
         """Display all bank accounts belonging to the customer."""
@@ -1581,7 +1818,7 @@ class LoginWindow:
         # Create the accounts window.
         window = tk.Toplevel(self.root)
         window.title("NOVA BANK - My Accounts")
-        window.geometry("650x500")
+        window.geometry("700x550")
         window.configure(bg=self.bg_color)
 
         # Display the heading.
@@ -1591,7 +1828,72 @@ class LoginWindow:
             font=("Arial", 20, "bold"),
             fg="white",
             bg=self.bg_color
-        ).pack(pady=25)
+        ).pack(pady=20)
+
+        # Create the scrollable content area.
+        content_frame = tk.Frame(
+            window,
+            bg=self.bg_color
+        )
+        content_frame.pack(
+            fill="both",
+            expand=True,
+            padx=20,
+            pady=10
+        )
+
+        # Create the canvas.
+        canvas = tk.Canvas(
+            content_frame,
+            bg=self.bg_color,
+            highlightthickness=0
+        )
+        canvas.pack(side="left", fill="both", expand=True)
+
+        # Add the vertical scrollbar.
+        scrollbar = ttk.Scrollbar(
+            content_frame,
+            orient="vertical",
+            command=canvas.yview
+        )
+        scrollbar.pack(side="right", fill="y")
+
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        # Create the frame for account cards.
+        accounts_frame = tk.Frame(
+            canvas,
+            bg=self.bg_color
+        )
+
+        canvas_window = canvas.create_window(
+            (0, 0),
+            window=accounts_frame,
+            anchor="nw"
+        )
+
+        # Update the scrolling area.
+        def update_scroll_region(event):
+            canvas.configure(
+                scrollregion=canvas.bbox("all")
+            )
+
+        accounts_frame.bind(
+            "<Configure>",
+            update_scroll_region
+        )
+
+        # Adjust the account frame width.
+        def update_canvas_width(event):
+            canvas.itemconfigure(
+                canvas_window,
+                width=event.width
+            )
+
+        canvas.bind(
+            "<Configure>",
+            update_canvas_width
+        )
 
         # Display the customer's accounts.
         if user["accounts"]:
@@ -1599,13 +1901,17 @@ class LoginWindow:
             for account in user["accounts"]:
 
                 account_card = tk.Frame(
-                    window,
+                    accounts_frame,
                     bg=self.card_color,
                     padx=20,
                     pady=15
                 )
 
-                account_card.pack(fill="x", padx=30, pady=8)
+                account_card.pack(
+                    fill="x",
+                    padx=10,
+                    pady=8
+                )
 
                 tk.Label(
                     account_card,
@@ -1630,13 +1936,61 @@ class LoginWindow:
                     bg=self.card_color
                 ).pack(anchor="w")
 
+                # Create a frame for account actions.
+                action_frame = tk.Frame(
+                    account_card,
+                    bg=self.card_color
+                )
+                action_frame.pack(anchor="w", pady=(15, 0))
+
+                # Add the Deposit Money button.
+                tk.Button(
+                    action_frame,
+                    text="DEPOSIT MONEY",
+                    font=("Arial", 9, "bold"),
+                    bg=self.blue_color,
+                    fg="white",
+                    relief="flat",
+                    cursor="hand2",
+                    command=lambda acc=account: self.deposit_money(user, acc),
+                    padx=15,
+                    pady=9
+                ).pack(side="left", padx=(0, 10))
+
+                # Add the Withdraw Money button.
+                tk.Button(
+                    action_frame,
+                    text="WITHDRAW MONEY",
+                    font=("Arial", 9, "bold"),
+                    bg="#334155",
+                    fg="white",
+                    relief="flat",
+                    cursor="hand2",
+                    command=lambda acc=account: self.withdraw_money(user, acc),
+                    padx=15,
+                    pady=9
+                ).pack(side="left")
+
         else:
+
             tk.Label(
-                window,
+                accounts_frame,
                 text="You do not have any bank accounts yet.",
                 fg=self.muted_color,
                 bg=self.bg_color
             ).pack(pady=20)
+
+        # Enable scrolling with the mouse wheel.
+        def scroll_accounts(event):
+            canvas.yview_scroll(
+                int(-1 * (event.delta / 120)),
+                "units"
+            )
+
+        canvas.bind(
+            "<MouseWheel>",
+            scroll_accounts
+        )
 
         # Create a function to open a new account.
         def open_new_account():
@@ -1655,8 +2009,7 @@ class LoginWindow:
             command=open_new_account,
             padx=20,
             pady=12
-        ).pack(pady=25)   
-
+        ).pack(pady=15)
 
     # ==================================================
     # TRANSACTION HISTORY
@@ -1668,19 +2021,93 @@ class LoginWindow:
         # Create the transaction history window.
         window = tk.Toplevel(self.root)
         window.title("NOVA BANK - Transactions")
-        window.geometry("750x550")
+        window.geometry("850x600")
         window.configure(bg=self.bg_color)
 
         # Display the page heading.
         tk.Label(
             window,
             text="TRANSACTION HISTORY",
-            font=("Arial", 20, "bold"),
+            font=("Arial", 22, "bold"),
             fg="white",
             bg=self.bg_color
-        ).pack(pady=25)
+        ).pack(pady=(20, 8))
 
-        # Collect transactions from the customer's accounts.
+        # Display a short description.
+        tk.Label(
+            window,
+            text="View all your deposits and withdrawals.",
+            font=("Arial", 10),
+            fg=self.muted_color,
+            bg=self.bg_color
+        ).pack(pady=(0, 15))
+
+        # Create the scrollable content area.
+        content_frame = tk.Frame(
+            window,
+            bg=self.bg_color
+        )
+        content_frame.pack(
+            fill="both",
+            expand=True,
+            padx=20,
+            pady=10
+        )
+
+        # Create the canvas.
+        canvas = tk.Canvas(
+            content_frame,
+            bg=self.bg_color,
+            highlightthickness=0
+        )
+        canvas.pack(side="left", fill="both", expand=True)
+
+        # Add the vertical scrollbar.
+        scrollbar = ttk.Scrollbar(
+            content_frame,
+            orient="vertical",
+            command=canvas.yview
+        )
+        scrollbar.pack(side="right", fill="y")
+
+        canvas.configure(yscrollcommand=scrollbar.set)
+
+        # Create the frame for transaction cards.
+        transaction_frame = tk.Frame(
+            canvas,
+            bg=self.bg_color
+        )
+
+        canvas_window = canvas.create_window(
+            (0, 0),
+            window=transaction_frame,
+            anchor="nw"
+        )
+
+        # Update the scrolling area.
+        def update_scroll_region(event):
+            canvas.configure(
+                scrollregion=canvas.bbox("all")
+            )
+
+        transaction_frame.bind(
+            "<Configure>",
+            update_scroll_region
+        )
+
+        # Adjust the transaction frame width.
+        def update_canvas_width(event):
+            canvas.itemconfigure(
+                canvas_window,
+                width=event.width
+            )
+
+        canvas.bind(
+            "<Configure>",
+            update_canvas_width
+        )
+
+        # Collect transactions from all customer accounts.
         transactions = []
 
         for account in user["accounts"]:
@@ -1689,54 +2116,96 @@ class LoginWindow:
                     (account.account_number, transaction)
                 )
 
-        # Display newest transactions first.
-        transactions.reverse()
+        # Sort transactions by date, newest first.
+        transactions.sort(
+            key=lambda item: item[1].get("date", ""),
+            reverse=True
+)
 
         if transactions:
+
             for account_number, transaction in transactions:
 
-                # Create a card for each transaction.
+                # Set a different colour for deposits and withdrawals.
+                if transaction["type"] == "Deposit":
+                    transaction_color = "#4ADE80"
+                else:
+                    transaction_color = "#F87171"
+
+                # Create a transaction card.
                 transaction_card = tk.Frame(
-                    window,
+                    transaction_frame,
                     bg=self.card_color,
-                    padx=15,
-                    pady=12
+                    padx=20,
+                    pady=15
                 )
                 transaction_card.pack(
                     fill="x",
-                    padx=25,
-                    pady=5
+                    padx=10,
+                    pady=7
+                )
+
+                # Display transaction type and amount.
+                tk.Label(
+                    transaction_card,
+                    text=(
+                        f"{transaction['type'].upper()}  |  "
+                        f"€{transaction['amount']:,.2f}"
+                    ),
+                    font=("Arial", 12, "bold"),
+                    fg=transaction_color,
+                    bg=self.card_color
+                ).pack(anchor="w")
+
+                # Display account number and balance.
+                tk.Label(
+                    transaction_card,
+                    text=(
+                        f"Account Number: {account_number}\n"
+                        f"Balance after transaction: "
+                        f"€{transaction['balance']:,.2f}"
+                    ),
+                    font=("Arial", 10),
+                    fg="white",
+                    bg=self.card_color,
+                    justify="left"
+                ).pack(anchor="w", pady=8)
+
+                # Display transaction date and time.
+                transaction_date = transaction.get(
+                    "date",
+                    "Date unavailable"
                 )
 
                 tk.Label(
                     transaction_card,
-                    text=f"{transaction['type']} - €{transaction['amount']:,.2f}",
-                    font=("Arial", 11, "bold"),
-                    fg=self.cyan_color,
+                    text=f"Date: {transaction_date}",
+                    font=("Arial", 9),
+                    fg=self.muted_color,
                     bg=self.card_color
                 ).pack(anchor="w")
 
-                tk.Label(
-                    transaction_card,
-                    text=(
-                        f"Account: {account_number}  |  "
-                        f"Balance after transaction: "
-                        f"€{transaction['balance']:,.2f}"
-                    ),
-                    font=("Arial", 9),
-                    fg="white",
-                    bg=self.card_color
-                ).pack(anchor="w", pady=5)
-
         else:
             tk.Label(
-                window,
+                transaction_frame,
                 text="No transactions available yet.",
+                font=("Arial", 11),
                 fg=self.muted_color,
                 bg=self.bg_color
-            ).pack(pady=20)
+            ).pack(pady=30)
 
-    
+        # Enable scrolling with the mouse wheel.
+        def scroll_transactions(event):
+            canvas.yview_scroll(
+                int(-1 * (event.delta / 120)),
+                "units"
+            )
+
+        canvas.bind(
+            "<MouseWheel>",
+            scroll_transactions
+        )
+
     # ==================================================
     # CUSTOMER PROFILE
     # ==================================================
@@ -1759,14 +2228,8 @@ class LoginWindow:
             bg=self.bg_color
         ).pack(pady=30)
 
-        # Find the username of the signed-in customer.
-        username = next(
-            (
-                name for name, details in self.users.items()
-                if details is user
-            ),
-            "Unknown"
-        )
+        # Get the username from the signed-in customer's database record.
+        username = user["username"]
 
         # Store the customer's profile information.
         profile_details = [
@@ -1793,6 +2256,18 @@ class LoginWindow:
                 padx=40,
                 pady=5
             )
+    # ==================================================
+    # SIGN OUT
+    # ==================================================
+
+    def sign_out(self):
+        """Sign out the current customer and return to login."""
+
+        # Clear the current customer session.
+        self.current_user = None
+
+        # Return to the login screen.
+        self.show_login()
 
 
 
