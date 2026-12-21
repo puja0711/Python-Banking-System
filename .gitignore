@@ -9,5 +9,9 @@ venv/
 # Environment and secret files
 .env
 
+# Local SQLite databases (never upload private banking data)
+nova_bank.db
+*.db
+
 # VS Code settings
-.vscode/nova_bank.db
+.vscode/
