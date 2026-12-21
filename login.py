@@ -1971,6 +1971,22 @@ class LoginWindow:
                     pady=9
                 ).pack(side="left")
 
+                # Add the Transfer Money button.
+                tk.Button(
+                    action_frame,
+                    text="TRANSFER MONEY",
+                    font=("Arial", 9, "bold"),
+                    bg="#7C3AED",
+                    fg="white",
+                    relief="flat",
+                    cursor="hand2",
+                    command=lambda acc=account: self.transfer_money(
+                        user, acc, window
+                    ),
+                    padx=15,
+                    pady=9
+                ).pack(side="left", padx=(10, 0))# Add the Transfer Money button.
+
         else:
 
             tk.Label(
@@ -2011,6 +2027,7 @@ class LoginWindow:
             pady=12
         ).pack(pady=15)
 
+    
     # ==================================================
     # TRANSACTION HISTORY
     # ==================================================
@@ -2205,7 +2222,61 @@ class LoginWindow:
             "<MouseWheel>",
             scroll_transactions
         )
+    # ==================================================
+    # TRANSFER MONEY
+    # ==================================================
 
+    def transfer_money(self, user, source_account, accounts_window):
+        """Transfer money from one customer account to another."""
+
+        destination_account = simpledialog.askinteger(
+            "Transfer Money",
+            "Enter destination account number:",
+            parent=accounts_window
+        )
+
+        if destination_account is None:
+            return
+
+        amount = simpledialog.askfloat(
+            "Transfer Money",
+            "Enter amount to transfer (€):",
+            minvalue=0.01,
+            parent=accounts_window
+        )
+
+        if amount is None:
+            return
+
+        success, message = self.database.transfer_money(
+            user["id"],
+            source_account.account_number,
+            destination_account,
+            amount
+        )
+
+        if not success:
+            messagebox.showerror(
+                "Transfer Failed",
+                message,
+                parent=accounts_window
+            )
+            return
+
+        self.load_customer_accounts(user)
+
+        messagebox.showinfo(
+            "Transfer Successful",
+            f"€{amount:,.2f} transferred successfully.",
+            parent=accounts_window
+        )
+
+        accounts_window.destroy()
+        self.show_dashboard(user)
+        self.show_accounts(user)
+
+
+    
     # ==================================================
     # CUSTOMER PROFILE
     # ==================================================

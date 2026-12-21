@@ -343,3 +343,104 @@ class Database:
             ))
 
         return True
+
+
+    # ==================================================
+    # TRANSFER MONEY BETWEEN ACCOUNTS
+    # ==================================================
+
+    def transfer_money(
+        self, user_id, source_account, destination_account, amount
+    ):
+        """Transfer money between two accounts belonging to one customer."""
+
+        # Validate the transfer details.
+        if amount <= 0:
+            return False, "Transfer amount must be positive."
+
+        if source_account == destination_account:
+            return False, "Cannot transfer to the same account."
+
+        with self.connect() as connection:
+
+            # Check that both accounts belong to this customer.
+            accounts = connection.execute("""
+                SELECT account_number, balance
+                FROM accounts
+                WHERE user_id = ?
+                AND account_number IN (?, ?)
+            """, (
+                user_id,
+                source_account,
+                destination_account
+            )).fetchall()
+
+            if len(accounts) != 2:
+                return False, "One or both accounts were not found."
+
+            balances = {
+                row[0]: row[1] for row in accounts
+            }
+
+            source_balance = balances[source_account]
+            destination_balance = balances[destination_account]
+
+            # Check that the source account has enough money.
+            if amount > source_balance:
+                return False, "Insufficient balance."
+
+            # Calculate the updated balances.
+            new_source_balance = source_balance - amount
+            new_destination_balance = destination_balance + amount
+
+            # Update both account balances.
+            connection.execute("""
+                UPDATE accounts
+                SET balance = ?
+                WHERE account_number = ?
+            """, (new_source_balance, source_account))
+
+            connection.execute("""
+                UPDATE accounts
+                SET balance = ?
+                WHERE account_number = ?
+            """, (new_destination_balance, destination_account))
+
+            # Record the outgoing transfer.
+            connection.execute("""
+                INSERT INTO transactions (
+                    account_number,
+                    transaction_type,
+                    amount,
+                    balance,
+                    transaction_date
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                source_account,
+                f"Transfer Out to {destination_account}",
+                amount,
+                new_source_balance,
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            ))
+
+            # Record the incoming transfer.
+            connection.execute("""
+                INSERT INTO transactions (
+                    account_number,
+                    transaction_type,
+                    amount,
+                    balance,
+                    transaction_date
+                )
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                destination_account,
+                f"Transfer In from {source_account}",
+                amount,
+                new_destination_balance,
+                datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            ))
+
+        return True, "Transfer completed successfully."
+
